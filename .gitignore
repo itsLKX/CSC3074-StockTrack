@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.log
+demo-accounts.txt
+release-info.txt
+release.zip
+.env
+.env.*
+.aws/
+*.pem
+*.ppk
+*.key
