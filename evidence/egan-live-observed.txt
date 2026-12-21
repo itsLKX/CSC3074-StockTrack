@@ -1,0 +1,27 @@
+StockTrack Group 30: verified observations in Egan’s AWS Academy Learner Lab, us-east-1, 21 December 2026 UTC.
+These are transcribed observations, not raw command logs. Raw logs are in ~/stocktrack-g30 on Egan’s CloudShell.
+Diagnostic t3.micro launched at 07:44:10, running at 07:45:39; terminated by us after verification. Six pre-existing practical instances were not modified.
+Data and compute stacks both CREATE_COMPLETE. Four tables found; all four S3 public access flags true. Release uploaded privately. Demo credentials file mode 600 (passwords excluded).
+URL: [ALB hostname omitted] (temporary HTTP, synthetic data only).
+Initial instances [instance-1] us-east-1a, [instance-2] us-east-1b. Both ALB targets healthy, HTTP 200 /health, four log streams (app/bootstrap for both).
+07:57:58 UTC actual ALB integration and remote test: 11 checks PASS.
+PASS anonymous redirect
+PASS admin and staff login
+PASS product and image upload through ALB LIVE-A683B1DB
+PASS same image bytes through ALB
+PASS staff cannot add product
+PASS stock-in 10
+PASS duplicate stock movement returns success
+PASS concurrent stock-out [409, 303]
+PASS DynamoDB final quantity
+PASS DynamoDB exactly two movements
+PASS private S3 object matches upload
+SKU LIVE-A683B1DB quantity 2; S3 key images/LIVE-A683B1DB/be2b161736c04c108998b5d33cdf1bc5.png.
+100 requests, 10 workers: 100 successful, 0 errors; host distribution 52/48; median 0.035 s, P95 0.09 s. Both performance and distribution test PASS.
+ASG min, desired, max: 2, 2, 3. Controlled termination [instance-1] at 07:59:04; replacement [instance-3] launch activity at 07:59:06. Both targets healthy at 08:02:57 (3 min 53 sec from termination). All 100 /health requests returned HTTP 200. Strongly consistent inventory read during recovery returned quantity 2.
+CPU stress command accepted at 08:02:47; CPU group average 30.55% at 08:03, 21.75% at 08:04, 10.00% at 08:05, below 50% threshold. Request target tracking policy at 60 ALB requests per target per minute added successfully; bounded catalogue test queued.
+Request-based scale-out: 15 batches of 100 authenticated catalogue requests (10 workers, 20-second pauses). 1,500 successful, zero errors. RequestCountPerTarget Sum: 80 at 08:07, 126 at 08:08, 154.5 at 08:09 UTC. At 08:12:59.991 the request target tracking alarm entered ALARM (all three datapoints greater than threshold 60). ASG scaling activity at 08:13:09.317: monitor alarm in state ALARM triggered policy stocktrack-request-tracking at 08:13:00, changing desired capacity from 2 to 3; EC2 [instance-4] launched at 08:13:07. Third target initially registering/warming up; two baseline targets healthy and /health returned 200. At 08:15:27, high-CPU and low-healthy alarms OK; third target still warming up. Automatic scale-in not yet observed. Both bounded workload jobs completed; CPU SSM command reported Success. Request and scaling policy persisted in deploy.sh, updated script checksum matched in CloudShell.
+08:17:52: third instance still installing Python dependencies; baseline targets healthy, public /health 200. At 08:18:18 ASG health-check grace was updated to 600 seconds (desired capacity remained 3). CloudShell and local template updated to match; no unrelated resources modified.
+08:19:14 UTC: all three target entries HEALTHY; scaling activity Successful Launching a new EC2 instance [instance-4]. Post-scale remote ALB catalogue test 08:19:15, 100 requests 10 workers, 100 success 0 errors, distribution 33/33/34 across three hosts, median 0.026 s, P95 0.16 s, performance and distribution PASS. Automatic scale-in not yet observed.
+
+Repository copy: identifiers, unrelated instance names and endpoint hostnames omitted where applicable; results and timings retained.
