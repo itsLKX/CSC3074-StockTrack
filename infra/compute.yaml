@@ -1,0 +1,316 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: StockTrack Group 30 two-AZ ALB and Auto Scaling infrastructure
+Parameters:
+  Prefix:
+    Type: String
+    Default: stocktrack-g30
+  Bucket:
+    Type: String
+  ReleaseKey:
+    Type: String
+  DemoCidr:
+    Type: String
+    Description: Approved IPv4 CIDR for HTTP demo traffic
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  InstanceProfile:
+    Type: String
+    Default: LabInstanceProfile
+  MinCapacity:
+    Type: Number
+    Default: 2
+  DesiredCapacity:
+    Type: Number
+    Default: 2
+  MaxCapacity:
+    Type: Number
+    Default: 3
+Resources:
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${Prefix}-vpc'
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${Prefix}-a'
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${Prefix}-b'
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+  Route:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  RouteA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetA
+      RouteTableId: !Ref RouteTable
+  RouteB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetB
+      RouteTableId: !Ref RouteTable
+  AppSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VPC
+      GroupDescription: StockTrack EC2 app - ALB ingress only, no SSH
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${Prefix}-app'
+  AlbSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VPC
+      GroupDescription: StockTrack ALB demo HTTP
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: !Ref DemoCidr
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          DestinationSecurityGroupId: !Ref AppSG
+      Tags:
+        - Key: Name
+          Value: !Sub '${Prefix}-alb'
+  AppIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AppSG
+      IpProtocol: tcp
+      FromPort: 8000
+      ToPort: 8000
+      SourceSecurityGroupId: !Ref AlbSG
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/stocktrack/${Prefix}/app'
+      RetentionInDays: 7
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: [RouteA, RouteB, Route]
+    Properties:
+      Name: !Sub '${Prefix}-alb'
+      Scheme: internet-facing
+      Type: application
+      SecurityGroups: [!Ref AlbSG]
+      Subnets: [!Ref SubnetA, !Ref SubnetB]
+  Target:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub '${Prefix}-tg'
+      Port: 8000
+      Protocol: HTTP
+      TargetType: instance
+      VpcId: !Ref VPC
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher:
+        HttpCode: '200'
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '60'
+        - Key: stickiness.enabled
+          Value: 'false'
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref Target
+  Launch:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub '${Prefix}-lt'
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: t3.micro
+        IamInstanceProfile:
+          Name: !Ref InstanceProfile
+        MetadataOptions:
+          HttpTokens: required
+          HttpEndpoint: enabled
+        Monitoring:
+          Enabled: true
+        CreditSpecification:
+          CpuCredits: standard
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeSize: 8
+              VolumeType: gp3
+              Encrypted: true
+              DeleteOnTermination: true
+        SecurityGroupIds: [!Ref AppSG]
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: !Sub '${Prefix}-web'
+              - Key: Project
+                Value: StockTrack-G30
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            exec > >(tee -a /var/log/stocktrack-bootstrap.log | logger -t stocktrack-bootstrap -s 2>/dev/console) 2>&1
+            dnf install -y python3-pip unzip amazon-cloudwatch-agent
+            install -d -m 755 /opt/stocktrack
+            aws s3 cp 's3://${Bucket}/${ReleaseKey}' /tmp/stocktrack.zip --region '${AWS::Region}'
+            unzip -o /tmp/stocktrack.zip -d /opt/stocktrack
+            python3 -m venv /opt/stocktrack/venv
+            /opt/stocktrack/venv/bin/pip install --disable-pip-version-check -r /opt/stocktrack/requirements.txt
+            useradd --system --no-create-home stocktrack || true
+            cat >/etc/systemd/system/stocktrack.service <<'UNIT'
+            [Unit]
+            Description=StockTrack Gunicorn
+            After=network-online.target
+            [Service]
+            User=stocktrack
+            WorkingDirectory=/opt/stocktrack
+            Environment=AWS_DEFAULT_REGION=${AWS::Region}
+            Environment=TABLE_PREFIX=${Prefix}
+            Environment=BUCKET=${Bucket}
+            Environment=COOKIE_SECURE=0
+            ExecStart=/opt/stocktrack/venv/bin/gunicorn --workers 2 --threads 2 --bind 0.0.0.0:8000 --access-logfile - --error-logfile - 'app:create_app()'
+            Restart=on-failure
+            StandardOutput=append:/var/log/stocktrack-app.log
+            StandardError=append:/var/log/stocktrack-app.log
+            NoNewPrivileges=true
+            PrivateTmp=true
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            touch /var/log/stocktrack-app.log
+            systemctl daemon-reload
+            systemctl enable --now stocktrack
+            cat >/opt/aws/amazon-cloudwatch-agent/etc/stocktrack.json <<'JSON'
+            {"logs":{"logs_collected":{"files":{"collect_list":[{"file_path":"/var/log/stocktrack-app.log","log_group_name":"${LogGroup}","log_stream_name":"{instance_id}"},{"file_path":"/var/log/stocktrack-bootstrap.log","log_group_name":"${LogGroup}","log_stream_name":"{instance_id}-bootstrap"}]}}}}
+            JSON
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/opt/aws/amazon-cloudwatch-agent/etc/stocktrack.json -s || true
+  Group:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: [Listener, RouteA, RouteB, AppIngress]
+    Properties:
+      AutoScalingGroupName: !Sub '${Prefix}-asg'
+      VPCZoneIdentifier: [!Ref SubnetA, !Ref SubnetB]
+      LaunchTemplate:
+        LaunchTemplateId: !Ref Launch
+        Version: !GetAtt Launch.LatestVersionNumber
+      MinSize: !Ref MinCapacity
+      DesiredCapacity: !Ref DesiredCapacity
+      MaxSize: !Ref MaxCapacity
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 600
+      DefaultInstanceWarmup: 180
+      TargetGroupARNs: [!Ref Target]
+      MetricsCollection:
+        - Granularity: 1Minute
+      Tags:
+        - Key: Project
+          Value: StockTrack-G30
+          PropagateAtLaunch: true
+  CpuScaling:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref Group
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ASGAverageCPUUtilization
+        TargetValue: 50
+  HighCpu:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-high-cpu'
+      AlarmDescription: Mean ASG CPU exceeds 70 percent for three minutes
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Statistic: Average
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref Group
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: 70
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+  LowHealthyHostCount:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${Prefix}-low-healthy'
+      AlarmDescription: Fewer than two healthy instances for two minutes
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Statistic: Minimum
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !GetAtt Alb.LoadBalancerFullName
+        - Name: TargetGroup
+          Value: !GetAtt Target.TargetGroupFullName
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: 2
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+Outputs:
+  URL:
+    Value: !Sub 'http://${Alb.DNSName}'
+  TargetGroup:
+    Value: !Ref Target
+  AutoScalingGroup:
+    Value: !Ref Group
+  AlbSecurityGroup:
+    Value: !Ref AlbSG
+  ApplicationSecurityGroup:
+    Value: !Ref AppSG
