@@ -1,0 +1,46 @@
+StockTrack G30 — live AWS data integration
+Evidence transcribed from observed AWS CloudShell terminal output, not a direct log-file export.
+Original file: ~/stocktrack-g30/integration.log
+UTC 2026-12-20T16:52:54.557301+00:00 Test mode: Flask in process, live AWS data services
+PASS health endpoint
+PASS anonymous access redirected
+PASS admin login
+PASS staff login
+PASS create SKU and upload image DEMO-27AF9052 status 303
+PASS DynamoDB item exists
+PASS image API returns same bytes
+PASS staff catalogue create denied
+PASS missing CSRF denied
+PASS invalid image rejected
+PASS invalid image no DB write
+PASS unsigned S3 object access denied
+PASS stock-in 10
+PASS replay same movement
+PASS concurrent stock-out [303, 409]
+PASS final consistent quantity
+PASS transaction movement history 2 committed movements
+PASS negative stock rejected
+PASS staff sees shared DB
+PASS admin logout
+PASS bucket public access block
+PASS bucket versioning
+PASS object encryption
+PASS PITR enabled
+SKU DEMO-27AF9052 S3 key images/DEMO-27AF9052/ea0e30cadcae45ac912f85a822ccbe1a.png
+Original script's final summary incorrectly said 21 checks; grep -c '^PASS' integration.log returned 24.
+The local source summary has been corrected for subsequent runs.
+
+Observed AWS CloudFormation:
+stocktrack-g30-data CREATE_COMPLETE
+Bucket CREATE_COMPLETE
+BucketPolicy CREATE_COMPLETE
+Movements CREATE_COMPLETE
+Products CREATE_COMPLETE
+Sessions CREATE_COMPLETE
+Users CREATE_COMPLETE
+Release releases/64be31d0198454c1.zip, 12066 bytes, uploaded 2026-12-20 16:50:38 UTC.
+Compute template validate-template returned its description successfully.
+No compute stack was created in this session because all nine concurrent EC2 instance slots were occupied.
+The test above did not exercise EC2, ALB, ASG or failover.
+
+Repository copy: identifiers, unrelated instance names and endpoint hostnames omitted where applicable; results and timings retained.
