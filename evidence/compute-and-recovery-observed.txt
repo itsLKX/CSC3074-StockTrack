@@ -1,0 +1,55 @@
+StockTrack Group 30: compute deployment and recovery evidence
+Observed AWS CloudShell, 21 December 2026 (Malaysia); timestamps below in UTC.
+This is a faithful summary of live tool output, not a direct export; original logs remain in ~/stocktrack-g30/.
+
+Previous EC2 practicals:
+Nine existing instances were running. All nine accepted StopInstances and were later verified stopped. None were deleted.
+Names of unrelated practical instances omitted.
+No running instances were reported in us-west-2.
+
+Compute:
+stocktrack-g30-compute CREATE_COMPLETE
+ALB active: [ALB hostname omitted]
+Group baseline min 2, desired 2, max 4. Instance placement:
+[instance-1] us-east-1a
+[instance-2] us-east-1b
+ALB target health was initial/unhealthy; /health HTTP 503.
+CloudTrail TerminateInstances:
+2026-12-20T17:14:25+00:00 [lab-system-account] [instance-2]
+2026-12-20T17:14:26+00:00 [lab-system-account] [instance-1]
+ASG launched replacement [instance-3] at 17:16:27 UTC in response to an unhealthy instance needing replacement (scaling activity).
+2026-12-20T17:16:35+00:00 [lab-system-account] [instance-3]
+ASG paused at minimum 0, desired 0, maximum 4 to avoid a replacement loop.
+Single diagnostic launch using documented vockey and same AL2023 t3.micro configuration:
+[instance-4] pending; later shutting-down, User initiated (2026-12-20 17:20:55 GMT) vockey.
+CloudTrail confirmed 2026-12-20T17:20:55+00:00 [lab-system-account]
+Exact lab system termination reason not exposed. No further instance launches.
+
+Monitoring:
+TargetTrackingScaling 50.0
+stocktrack-g30-high-cpu CPUUtilization 70.0 OK
+stocktrack-g30-low-healthy HealthyHostCount 2.0 ALARM
+No healthy EC2 targets; actual ALB integration/performance tests and controlled failover/CPU scaling were not completed.
+Compute stack DELETE_COMPLETE, deletion recorded 2026-12-20T17:22:36.349000+00:00.
+No running EC2 instances (query returned 0); no StockTrack ALB remains.
+Data stack CREATE_COMPLETE retained.
+
+S3 recovery:
+2026-12-20 17:23:42 UTC
+Versions differ: yes
+11848f9cb658eeb548efa6a1ac7e4f35a7fe860e4ff32d062772ca3d0a2049d5 /tmp/st-original
+11848f9cb658eeb548efa6a1ac7e4f35a7fe860e4ff32d062772ca3d0a2049d5 /tmp/st-recovered
+PASS S3 prior version recovered exactly.
+
+DynamoDB recovery:
+2026-12-20 17:23:25 UTC restore requested using latest restorable time, CREATING.
+2026-12-20 17:28:07 UTC restored table scan: DEMO-27AF9052 quantity 2.
+Elapsed 4 minutes 42 seconds.
+2026-12-20 17:28:34 UTC strongly consistent GetItem: DEMO-27AF9052 2
+Temporary table deletion requested, DELETING. Subsequent table list contained only 4 original tables.
+Original Products record still DEMO-27AF9052 2.
+Only original stocktrack-g30-Movements, Products, Sessions, Users remain.
+
+Original logs: stopped-practicals.log, compute-deploy.log, compute-evidence.log, diagnostic-launch.log, s3-restore.log, restore-test.log, restore-cleanup.log, integration.log.
+
+Repository copy: identifiers, unrelated instance names and endpoint hostnames omitted where applicable; results and timings retained.
